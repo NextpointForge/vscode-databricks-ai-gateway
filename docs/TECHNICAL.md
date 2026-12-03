@@ -120,6 +120,54 @@ sent without an explicit effort so the gateway applies its own default.
 Budget-style models are sent no thinking parameters at all: they already think
 by default, and `budget_tokens` would only cap what they do anyway.
 
+## Copilot harness and Local harness deprecation
+
+VS Code 1.146 deprecated the Local agent harness; it is removed in February
+2027 ([release notes](https://code.visualstudio.com/updates/v1_146#_copilot-harness-and-deprecation-of-the-local-harness),
+[migration guide](https://code.visualstudio.com/docs/agents/run/move-to-copilot)).
+The Copilot harness runs in the Agent Host process. VS Code treats every model
+from a non-Copilot extension as BYOK and reaches it through a renderer bridge
+and a loopback proxy, but that bridge is only wired to a local Agent Host.
+Built-in BYOK providers can now reach remote Agent Hosts directly
+(microsoft/vscode#349506); extension providers like this one cannot.
+
+| Window | Copilot harness | Local harness (until Feb 2027) |
+| --- | --- | --- |
+| Local | Works, streamed since 1.147; cancel does not reach the provider | Works |
+| Remote (SSH, WSL, Dev Container, tunnel) | Not available, **Add Models** is disabled | Works |
+
+The intended long-term path is model provider plugins owned by the Agent Host,
+not `vscode.lm.registerLanguageModelChatProvider`. That fits this extension
+poorly: sign-in is client-side Databricks OAuth, the gateway may only be
+reachable from the client, and the provider adapts requests rather than
+forwarding them.
+
+Tracked upstream (status as of 2026-12-03):
+
+| Ticket | Status | Topic |
+| --- | --- | --- |
+| [microsoft/vscode#348630](https://github.com/microsoft/vscode/issues/348630) | Open | Extension-contributed models missing from the remote Copilot harness; blocks Local harness removal. Matches this extension's case. |
+| [microsoft/vscode#351681](https://github.com/microsoft/vscode/pull/351681) | Open PR | Keeps the remote Copilot warning when extension-provided models are unavailable, instead of hiding it once any direct BYOK endpoint is served. |
+| [microsoft/vscode#340335](https://github.com/microsoft/vscode/issues/340335) | Open | BYOK in the Copilot harness; proposes model provider plugins in the Agent Host. |
+| [microsoft/vscode#340342](https://github.com/microsoft/vscode/issues/340342) | Open | Meta issue for BYOK across all Agent Host harnesses. |
+| [microsoft/vscode#340086](https://github.com/microsoft/vscode/issues/340086) | Open | BYOK support matrix per harness and remote type; lists Copilot harness as unsupported in every remote. |
+| [microsoft/vscode#332085](https://github.com/microsoft/vscode/issues/332085) | Open (Backlog) | BYOK in remote Copilot sessions; maintainers aim to land it before Local harness removal. #349506 covers its built-in provider case. |
+| [microsoft/vscode#349506](https://github.com/microsoft/vscode/pull/349506) | Merged 2026-11-30 | Agent Hosts call built-in BYOK provider endpoints directly, including remote hosts (experimental `chat.agentHost.byokModels.directEndpoints.enabled`). Third-party `vscode.lm` providers like this one stay on the bridge. |
+| [microsoft/vscode#346352](https://github.com/microsoft/vscode/pull/346352) | Closed, superseded by #349506 | Community PR adding a BYOK bridge for remote Agent Hosts. |
+| [microsoft/vscode#341851](https://github.com/microsoft/vscode/pull/341851) | Merged, 1.147 | Streams BYOK responses in Agent Host sessions instead of buffering them. |
+| [microsoft/vscode#340983](https://github.com/microsoft/vscode/issues/340983) | Open | BYOK responses buffered and cancel not reaching the provider; streaming fixed by #341851, cancel still open. |
+| [microsoft/vscode#341799](https://github.com/microsoft/vscode/pull/341799) | Open PR | Propagates cancellation to BYOK providers in Agent Host sessions. |
+| [microsoft/vscode#351289](https://github.com/microsoft/vscode/issues/351289) | Open | The BYOK proxy turns extension provider errors into 502, so the runtime retries non-retryable errors such as context overflow 5 times. |
+| [microsoft/vscode#348116](https://github.com/microsoft/vscode/pull/348116) | Open PR | With `HTTP(S)_PROXY` set, the runtime sends BYOK loopback requests to the corporate proxy and they fail. |
+| [microsoft/vscode#351405](https://github.com/microsoft/vscode/issues/351405) | Open | Same failure with a PAC-only system proxy: every BYOK turn fails with `400 Bad Request`. |
+| [microsoft/vscode#343420](https://github.com/microsoft/vscode/pull/343420) | Merged, 1.144 | Disabled **Add Models** in the remote Copilot harness. |
+| [microsoft/vscode#346693](https://github.com/microsoft/vscode/issues/346693) | Open | A model from a UI-host provider can't be resolved in a remote window. |
+| [microsoft/vscode#344497](https://github.com/microsoft/vscode/pull/344497) | Open PR | Fixes language model requests when provider and consumer run in different extension hosts, such as a UI provider in a Remote-SSH window. |
+| [microsoft/vscode#347616](https://github.com/microsoft/vscode/issues/347616) | Open | Request to keep the Local harness as an optional extension. |
+
+Until remote support lands, Claude Code is the remote-window path that does not
+depend on the Local harness.
+
 ## Relationship to the setup scripts
 
 This extension is a **self-contained alternative** to the platform setup scripts
